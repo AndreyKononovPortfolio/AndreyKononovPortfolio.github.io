@@ -116,6 +116,8 @@
   .track::-webkit-scrollbar { display:none; }
   .reel { flex:0 0 clamp(200px,28%,280px); scroll-snap-align:start; position:relative; background:var(--card); border-radius:8px; overflow:hidden; display:flex; align-items:center; justify-content:center; color:var(--muted); font-size:14px; text-align:center; padding:8px; }
   .reel iframe { position:absolute; inset:0; width:100%; height:100%; border:0; }
+  .reel .reelopen { position:absolute; top:8px; right:8px; z-index:4; width:36px; height:36px; border-radius:8px; border:0; background:rgba(0,0,0,.6); color:#fff; font-size:18px; line-height:1; cursor:pointer; transition:background .15s,color .15s; }
+  .reel .reelopen:hover { background:rgba(0,0,0,.9); color:var(--accent); }
   .car .nav { position:absolute; top:50%; width:44px; height:44px; margin-top:-22px; border-radius:50%; border:0; background:rgba(0,0,0,.65); color:#fff; font-size:24px; cursor:pointer; z-index:3; }
   .car .nav:hover { background:rgba(0,0,0,.9); }
   .car .nav[disabled] { opacity:0; pointer-events:none; }
@@ -290,17 +292,17 @@
       ]
     },
     {
-      title: 'Кулинарное шоу',
+      title: 'Реклама «Белая Берёзка»',
       work: 'цветокоррекция',
       items: [
         {video: 'https://dzen.ru/embed/vJaC_X2ovuHI?', prefix: 'cooking', preview: 4, more: 0, moreLabel: 'Ещё кадры' }
       ]
     },
     {
-      title: 'Снимай пока не остыло',
+      title: 'Снимай, пока не остыло',
       work: 'цветокоррекция',
       items: [
-        {video: '', prefix: 'snimay', preview: 4, more: 8, moreLabel: 'Ещё кадры' }
+        {video: 'https://rutube.ru/play/embed/8f70b018b27c4b02b4efe44b1859bfb0/?p=vNQ_LNdGUO3szlJyFtxXzA', poster: 'images/snimay-cover.jpg', prefix: 'snimay', preview: 4, more: 6, moreLabel: 'Ещё кадры' }
       ]
     },
     {
@@ -321,7 +323,7 @@
       title: 'Трейлер к фильму',
       work: 'монтаж',
       items: [
-        {video: '', preview: 0, more: 0 }
+        {video: 'https://rutube.ru/play/embed/50df790b28323036472949737b012add/?p=KRdXpZ_WTQySHNIEkWt8Ag', poster: 'images/trailer-cover.jpg', preview: 0, more: 0 }
       ]
     },
     {
@@ -417,6 +419,30 @@
       var src = url ? videoSrc(url) : null;
       if (src) {
         addPlayer(card, src, posters && posters[i]);
+        var xb = document.createElement('button');
+        xb.className = 'reelopen'; xb.textContent = '⤢'; xb.setAttribute('aria-label', 'Развернуть на весь экран');
+        xb.onclick = function () {
+          var fr = card.querySelector('iframe');
+          if (!fr || !/vimeo\.com/.test(src)) { openVideo(src, ratio); return; }
+          // спрашиваем у Vimeo, на какой секунде остановились, и продолжаем с неё
+          var done = false;
+          function finish(t) {
+            if (done) return; done = true;
+            window.removeEventListener('message', onMsg);
+            fr.src = fr.src;   // останавливаем маленький плеер, чтобы не звучал двойной звук
+            openVideo(src, ratio, t);
+          }
+          function onMsg(e) {
+            if (e.source !== fr.contentWindow) return;
+            var d = e.data;
+            if (typeof d === 'string') { try { d = JSON.parse(d); } catch (x) { return; } }
+            if (d && d.method === 'getCurrentTime' && typeof d.value === 'number') finish(d.value);
+          }
+          window.addEventListener('message', onMsg);
+          try { fr.contentWindow.postMessage(JSON.stringify({ method: 'getCurrentTime' }), '*'); } catch (x) {}
+          setTimeout(function () { finish(0); }, 600);   // если ответа нет — начнём с начала
+        };
+        card.appendChild(xb);
       } else if (url) {
         card.innerHTML = '<a href="' + url + '" target="_blank" rel="noopener" style="color:var(--accent)">Смотреть видео</a>';
       } else {
@@ -592,7 +618,7 @@
             // прозрачная кнопка поверх плеера: по нажатию видео открывается на весь экран
             var open = document.createElement('button');
             open.className = 'epopen'; open.setAttribute('aria-label', 'Смотреть: ' + ename);
-            open.onclick = function () { openVideo(esrc, p.title + ' · ' + ename); };
+            open.onclick = function () { openVideo(esrc); };
             box.appendChild(open);
           } else box.textContent = 'Скоро';
           egrid.appendChild(box);
@@ -816,11 +842,16 @@
   // видео на весь экран (для остальных выпусков)
   var vlb = document.getElementById('vlb');
   var vstage = vlb.querySelector('.vstage');
-  function openVideo(src) {
+  function openVideo(src, ratio, startSec) {
     vstage.innerHTML = '';
+    ratio = ratio || '16/9';
+    var rp = ratio.split('/');
+    var rn = (parseFloat(rp[0]) / (parseFloat(rp[1]) || 1)) || (16 / 9);
+    vstage.style.aspectRatio = ratio;
+    vstage.style.width = 'min(96vw, calc((100vh - 130px) * ' + rn + '))';
     var f = document.createElement('iframe');
     // просим плеер сразу начать воспроизведение
-    f.src = src + (src.indexOf('?') < 0 ? '?autoplay=1' : '&autoplay=1');
+    f.src = src + (src.indexOf('?') < 0 ? '?autoplay=1' : '&autoplay=1') + (startSec > 1 ? '#t=' + Math.floor(startSec) + 's' : '');
     f.allowFullscreen = true;
     f.allow = 'autoplay; fullscreen; picture-in-picture; encrypted-media; clipboard-write';
     vstage.appendChild(f);
