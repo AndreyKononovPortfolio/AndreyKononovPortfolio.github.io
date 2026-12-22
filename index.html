@@ -114,7 +114,9 @@
   .car { position:relative; margin-top:6px; }
   .track { display:flex; gap:14px; overflow-x:auto; scroll-snap-type:x mandatory; scrollbar-width:none; -webkit-overflow-scrolling:touch; }
   .track::-webkit-scrollbar { display:none; }
-  .reel { flex:0 0 clamp(200px,28%,280px); scroll-snap-align:start; position:relative; background:var(--card); border-radius:8px; overflow:hidden; display:flex; align-items:center; justify-content:center; color:var(--muted); font-size:14px; text-align:center; padding:8px; }
+  .reelcol { flex:0 0 clamp(200px,28%,280px); scroll-snap-align:start; }
+  .reelcol .toggle { display:block; margin:10px auto 0; padding:8px 18px; font-size:14px; }
+  .reel { width:100%; position:relative; background:var(--card); border-radius:8px; overflow:hidden; display:flex; align-items:center; justify-content:center; color:var(--muted); font-size:14px; text-align:center; padding:8px; }
   .reel iframe { position:absolute; inset:0; width:100%; height:100%; border:0; }
   .reel .reelopen { position:absolute; top:8px; right:8px; z-index:4; width:36px; height:36px; border-radius:8px; border:0; background:rgba(0,0,0,.6); color:#fff; font-size:18px; line-height:1; cursor:pointer; transition:background .15s,color .15s; }
   .reel .reelopen:hover { background:rgba(0,0,0,.9); color:var(--accent); }
@@ -246,6 +248,11 @@
        reels     — карусель коротких роликов: список ссылок в кавычках через запятую.
                    Чтобы добавить ролик, допишите ещё одну ссылку в конец списка.
        reelsRatio — пропорции ролика: '9/16' (вертикальный) или '16/9'
+                   Ролик в карусели может быть не только ссылкой, но и с кадрами «до / после»:
+                   { video: 'ссылка', compare: { prefix: 'reel1', labels: ['До', 'После'] } }
+                   Под таким роликом появится кнопка «До / после». Кадры кладутся в images:
+                   reel1-01-before.jpg, reel1-01-after.jpg, reel1-02-before.jpg ... (формат 9:16).
+                   Сколько пар лежит в папке, столько сайт и покажет (count писать не нужно).
      ============================================================ */
   /* Титульная страница */
   var SITE = {
@@ -292,7 +299,7 @@
       ]
     },
     {
-      title: 'Реклама «Белая Берёзка»',
+      title: 'Новогодний выпуск',
       work: 'цветокоррекция',
       items: [
         {video: 'https://dzen.ru/embed/vJaC_X2ovuHI?', prefix: 'cooking', preview: 4, more: 0, moreLabel: 'Ещё кадры' }
@@ -332,7 +339,9 @@
       items: [
         {video: '', preview: 0, more: 0,
           reelsRatio: '9/16',
-          reels: ['https://player.vimeo.com/video/1252540292?', 'https://player.vimeo.com/video/1252540527?', 'https://player.vimeo.com/video/1252540633?','https://player.vimeo.com/video/1252540859?', 'https://player.vimeo.com/video/1252539556?', 'https://player.vimeo.com/video/1252537712?', 'https://player.vimeo.com/video/1252539303?'] }
+          reels: ['https://player.vimeo.com/video/1252540292?',
+            { video: 'https://vimeo.com/1257418865', compare: { prefix: 'reel1', labels: ['До', 'После'] } },
+            'https://player.vimeo.com/video/1252540527?', 'https://player.vimeo.com/video/1252540633?','https://player.vimeo.com/video/1252540859?', 'https://player.vimeo.com/video/1252539556?', 'https://player.vimeo.com/video/1252537712?', 'https://player.vimeo.com/video/1252539303?'] }
       ]
     }
   ];
@@ -403,6 +412,18 @@
     }
   }
 
+  // ищем в папке images пары prefix-01-before.jpg / prefix-02-before.jpg ... пока файлы находятся
+  function findPairs(prefix, count, cb) {
+    var found = [], max = count || 30;
+    (function next(i) {
+      if (i > max) return cb(found);
+      var nm = prefix + '-' + pad(i), im = new Image();
+      im.onload = function () { found.push(nm); next(i + 1); };
+      im.onerror = function () { cb(found); };
+      im.src = 'images/' + nm + '-before.jpg';
+    })(1);
+  }
+
   function makeReels(list, ratio, posters) {
     var car = document.createElement('div');
     car.className = 'car';
@@ -411,11 +432,14 @@
       '<button class="nav next" aria-label="Вперёд">›</button>';
     var track = car.querySelector('.track');
     var prev = car.querySelector('.prev'), next = car.querySelector('.next');
-    list.forEach(function (url, i) {
+    list.forEach(function (item, i) {
+      var col = document.createElement('div');
+      col.className = 'reelcol';
       var card = document.createElement('div');
       card.className = 'reel';
       card.style.aspectRatio = ratio;
-      url = (url || '').trim();
+      var url = (typeof item === 'string' ? item : (item && item.video) || '').trim();
+      var cmp = (item && typeof item === 'object') ? item.compare : null;
       var src = url ? videoSrc(url) : null;
       if (src) {
         addPlayer(card, src, posters && posters[i]);
@@ -448,7 +472,23 @@
       } else {
         card.textContent = 'Ролик ' + (i + 1);
       }
-      track.appendChild(card);
+      col.appendChild(card);
+      if (cmp && cmp.prefix) {
+        var cb = document.createElement('button');
+        cb.className = 'toggle'; cb.textContent = 'До / после';
+        cb.onclick = function () {
+          findPairs(cmp.prefix, cmp.count, function (found) {
+            if (!found.length) {
+              cb.textContent = 'Кадры скоро';
+              setTimeout(function () { cb.textContent = 'До / после'; }, 2000);
+              return;
+            }
+            openCmp(found, 0, cmp.ratio || ratio, cmp.labels, 'Короткие ролики');
+          });
+        };
+        col.appendChild(cb);
+      }
+      track.appendChild(col);
     });
     function update() {
       prev.disabled = track.scrollLeft < 4;
